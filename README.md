@@ -1,4 +1,4 @@
-# Global Pulse
+# Global Overview
 
 A spinning 3D "digital globe" — dark sphere, solid glowing continents, a cyan wireframe
 grid — that shows live regional news as pulsing "pings," or (toggle the "Weather" key)
