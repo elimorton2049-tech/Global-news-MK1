@@ -1,8 +1,9 @@
 # Global Pulse
 
-A spinning 3D "digital globe" — dark sphere, glowing dotted continents, a cyan wireframe
-grid — that shows live regional news as pulsing "pings." Drag to rotate, scroll or pinch
-to zoom in Google Earth-style, and click a glowing region to see its latest headlines.
+A spinning 3D "digital globe" — dark sphere, solid glowing continents, a cyan wireframe
+grid — that shows live regional news as pulsing "pings," or (toggle the "Weather" key)
+live temperature by city. Drag to rotate, scroll or pinch to zoom in Google Earth-style,
+and click a glowing region to see its latest headlines.
 
 No install or build step is required — it's plain HTML, CSS, and JavaScript, and the
 3D globe library ([globe.gl](https://github.com/vasturiano/globe.gl)) is loaded straight
@@ -37,9 +38,9 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
   the sliding panel on the right with that region's latest headlines (each one links to
   the original article).
 - News auto-refreshes every 10 minutes, and there's also a manual "Refresh news" button.
-- **The dotted landmasses** — countries are drawn with three-globe's `hexPolygons` layer
-  using a public countries boundary file, with a high `hexPolygonMargin` so the hexagons
-  shrink into gapped dots instead of a solid fill.
+- **The solid landmasses** — countries are drawn with three-globe's `polygons` layer using
+  a public countries boundary file, filled as a flat solid color so nothing competes
+  visually with the city/landmark/news markers on top of it.
 - **The wireframe grid** — a set of latitude/longitude circles is generated in
   `buildGraticule()` and drawn with the `paths` layer as thin glowing lines over the sphere.
 - **Zooming in (Google Earth-style)** — scrolling/pinching moves the camera closer via
@@ -48,6 +49,11 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
   visible, secondary cities appear at medium zoom, and famous landmarks appear once you're
   zoomed in close. This is a stylized data globe rather than satellite photography, so
   "zooming in" reveals more labels/detail rather than higher-resolution imagery.
+- **Weather mode** — clicking the "Weather" key calls `setMode('weather')`, which swaps
+  the point layer from news regions to the full city list, each colored by its current
+  temperature (fetched from the free, key-free [Open-Meteo](https://open-meteo.com) API).
+  A "global average" stat is also shown, calculated as the mean across all sampled cities
+  — a rough approximation, not a scientific global mean. Click "Live news" to switch back.
 
 ## Customizing
 
@@ -65,6 +71,7 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
   `updateZoomLabels()`.
 - **Change the color theme** — the cyan/amber/pink palette is set both in `app.js` (globe
   layer colors) and `style.css` (UI accent colors).
+- **Change the temperature color scale** — edit the `stops` array inside `tempToColor()`.
 
 ## Known limits
 

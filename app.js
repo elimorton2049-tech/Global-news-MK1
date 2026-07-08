@@ -4,6 +4,7 @@
 // so this page can fetch news directly without needing our own backend server.
 const RSS2JSON_ENDPOINT = 'https://api.rss2json.com/v1/api.json?rss_url=';
 const COUNTRIES_GEOJSON_URL = 'https://unpkg.com/globe.gl/example/datasets/ne_110m_admin_0_countries.geojson';
+const WEATHER_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
 
 const REGIONS = [
   { name: 'North America', lat: 45, lng: -100, feed: 'https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml' },
@@ -32,7 +33,17 @@ const CITIES_SECONDARY = [
   { name: 'Seoul', lat: 37.5665, lng: 126.9780 }, { name: 'Singapore', lat: 1.3521, lng: 103.8198 },
   { name: 'Jakarta', lat: -6.2088, lng: 106.8456 }, { name: 'Mumbai', lat: 19.0760, lng: 72.8777 },
   { name: 'Bangkok', lat: 13.7563, lng: 100.5018 }, { name: 'Madrid', lat: 40.4168, lng: -3.7038 },
-  { name: 'Rome', lat: 41.9028, lng: 12.4964 },
+  { name: 'Rome', lat: 41.9028, lng: 12.4964 }, { name: 'Chicago', lat: 41.8781, lng: -87.6298 },
+  { name: 'Vancouver', lat: 49.2827, lng: -123.1207 }, { name: 'Lima', lat: -12.0464, lng: -77.0428 },
+  { name: 'Bogotá', lat: 4.7110, lng: -74.0721 }, { name: 'Santiago', lat: -33.4489, lng: -70.6693 },
+  { name: 'Casablanca', lat: 33.5731, lng: -7.5898 }, { name: 'Addis Ababa', lat: 9.0300, lng: 38.7400 },
+  { name: 'Accra', lat: 5.6037, lng: -0.1870 }, { name: 'Riyadh', lat: 24.7136, lng: 46.6753 },
+  { name: 'Tehran', lat: 35.6892, lng: 51.3890 }, { name: 'Baghdad', lat: 33.3152, lng: 44.3661 },
+  { name: 'Karachi', lat: 24.8607, lng: 67.0011 }, { name: 'Dhaka', lat: 23.8103, lng: 90.4125 },
+  { name: 'Hanoi', lat: 21.0278, lng: 105.8342 }, { name: 'Manila', lat: 14.5995, lng: 120.9842 },
+  { name: 'Kuala Lumpur', lat: 3.1390, lng: 101.6869 }, { name: 'Shanghai', lat: 31.2304, lng: 121.4737 },
+  { name: 'Auckland', lat: -36.8485, lng: 174.7633 }, { name: 'Warsaw', lat: 52.2297, lng: 21.0122 },
+  { name: 'Amsterdam', lat: 52.3676, lng: 4.9041 },
 ].map(d => ({ ...d, kind: 'city' }));
 CITIES_MAJOR.forEach(d => (d.kind = 'city'));
 
@@ -44,6 +55,9 @@ const LANDMARKS = [
   { name: 'Big Ben', lat: 51.5007, lng: -0.1246 }, { name: 'Golden Gate Bridge', lat: 37.8199, lng: -122.4783 },
   { name: 'Machu Picchu', lat: -13.1631, lng: -72.5450 }, { name: 'Mount Fuji', lat: 35.3606, lng: 138.7274 },
 ].map(d => ({ ...d, kind: 'landmark' }));
+
+// All cities double as weather stations when Weather mode is active.
+const WEATHER_CITIES = [...CITIES_MAJOR, ...CITIES_SECONDARY];
 
 const MAX_ARTICLES_PER_REGION = 5;
 const AUTO_REFRESH_MINUTES = 10;
@@ -84,11 +98,21 @@ function buildGraticule() {
   return paths;
 }
 
-// Deterministic pseudo-random opacity per country so the dotted landmasses aren't flat/uniform.
-function hashOpacity(str) {
-  let h = 0;
-  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
-  return 0.3 + (h % 100) / 100 * 0.45;
+// Blue (cold) -> cyan -> teal -> yellow -> orange -> red (hot), for the weather layer.
+function tempToColor(tempC) {
+  const stops = [
+    { t: -20, c: [96, 165, 250] }, { t: 0, c: [34, 211, 238] }, { t: 15, c: [45, 212, 191] },
+    { t: 25, c: [250, 204, 21] }, { t: 35, c: [251, 146, 60] }, { t: 45, c: [239, 68, 68] },
+  ];
+  if (typeof tempC !== 'number') return '#64748b';
+  const clamped = Math.max(stops[0].t, Math.min(stops[stops.length - 1].t, tempC));
+  let lower = stops[0], upper = stops[stops.length - 1];
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (clamped >= stops[i].t && clamped <= stops[i + 1].t) { lower = stops[i]; upper = stops[i + 1]; break; }
+  }
+  const ratio = (clamped - lower.t) / (upper.t - lower.t || 1);
+  const rgb = lower.c.map((v, i) => Math.round(v + (upper.c[i] - v) * ratio));
+  return `rgb(${rgb.join(',')})`;
 }
 
 // ---- Set up the globe ----
@@ -97,11 +121,12 @@ const world = Globe()
   .showAtmosphere(true)
   .atmosphereColor('#22d3ee')
   .atmosphereAltitude(0.22)
-  .hexPolygonsData([])
-  .hexPolygonResolution(3)
-  .hexPolygonMargin(0.55) // shrinks hexes into gapped dots for the "dotted landmass" look
-  .hexPolygonAltitude(0.006)
-  .hexPolygonColor(feat => `rgba(45, 212, 191, ${hashOpacity(feat.properties.ADMIN || feat.properties.NAME || '')})`)
+  .polygonsData([])
+  .polygonCapColor(() => 'rgba(45, 212, 191, 0.45)')
+  .polygonSideColor(() => 'rgba(45, 212, 191, 0.12)')
+  .polygonStrokeColor(() => 'rgba(34, 211, 238, 0.55)')
+  .polygonAltitude(0.006)
+  .polygonsTransitionDuration(0)
   .pathsData(buildGraticule())
   .pathPoints('coords')
   .pathPointLat(p => p[0])
@@ -123,16 +148,6 @@ const world = Globe()
   .labelLabel(d => `<div style="color:#fff;font-weight:600">${d.name}</div><div style="color:#94a3b8;font-size:12px">${d.kind === 'landmark' ? 'Landmark' : 'City'}</div>`)
   .pointLat('lat')
   .pointLng('lng')
-  .pointColor(() => '#fbbf24')
-  .pointAltitude(0.02)
-  .pointRadius(0.7)
-  .pointLabel(d => `<div style="color:#fff;font-weight:600">${d.name}</div><div style="color:#94a3b8;font-size:12px">${d.articles.length} headlines this week — click to read</div>`)
-  .ringColor(() => t => `rgba(251, 191, 36, ${1 - t})`)
-  .ringMaxRadius(4)
-  .ringPropagationSpeed(2)
-  .ringRepeatPeriod(2200)
-  .onPointClick(showRegionArticles)
-  .onPointHover(point => { world.controls().autoRotate = !point; })
   (document.getElementById('globeViz'));
 
 world.onZoom(({ altitude }) => updateZoomLabels(altitude));
@@ -143,18 +158,16 @@ world.controls().autoRotate = true;
 world.controls().autoRotateSpeed = 0.2;
 world.controls().minDistance = 101; // lets the camera get close to the surface, Google Earth-style
 world.controls().maxDistance = 1000;
-world.pointOfView({ lat: 20, lng: 0, altitude: 2.2 });
+world.pointOfView({ lat: 20, lng: 0, altitude: 2.2 }, 0); // instant, so it doesn't race the initial onZoom label update
 
 // Each region starts with no articles until the first fetch resolves.
 REGIONS.forEach(region => (region.articles = []));
-world.pointsData(REGIONS);
-world.ringsData([]);
 updateZoomLabels(2.2);
 
 fetch(COUNTRIES_GEOJSON_URL)
   .then(res => res.json())
-  .then(countries => world.hexPolygonsData(countries.features))
-  .catch(() => {}); // globe still works fine without the dotted landmasses if this fails
+  .then(countries => world.polygonsData(countries.features))
+  .catch(() => {}); // globe still works fine without the solid landmasses if this fails
 
 // ---- Zoom-based label reveal (more detail the closer you get) ----
 function updateZoomLabels(altitude) {
@@ -163,6 +176,82 @@ function updateZoomLabels(altitude) {
   if (altitude <= 0.5) labels = labels.concat(LANDMARKS);
   world.labelsData(labels);
 }
+
+// ---- Mode switching: Live news pings vs. live weather/temperature ----
+let mode = 'news';
+let weatherLoaded = false;
+
+function applyNewsLayer() {
+  world
+    .pointColor(() => '#fbbf24')
+    .pointAltitude(0.02)
+    .pointRadius(0.7)
+    .pointLabel(d => `<div style="color:#fff;font-weight:600">${d.name}</div><div style="color:#94a3b8;font-size:12px">${d.articles.length} headlines this week — click to read</div>`)
+    .ringColor(() => t => `rgba(251, 191, 36, ${1 - t})`)
+    .ringMaxRadius(4)
+    .ringPropagationSpeed(2)
+    .ringRepeatPeriod(2200)
+    .onPointClick(showRegionArticles)
+    .pointsData([...REGIONS])
+    .ringsData(REGIONS.filter(region => region.articles.length > 0));
+}
+
+function applyWeatherLayer() {
+  world
+    .pointColor(d => tempToColor(d.tempC))
+    .pointAltitude(0.015)
+    .pointRadius(0.55)
+    .pointLabel(d => `<div style="color:#fff;font-weight:600">${d.name}</div><div style="color:#94a3b8;font-size:12px">${typeof d.tempC === 'number' ? d.tempC.toFixed(1) + '°C' : 'No data'}</div>`)
+    .onPointClick(() => {})
+    .ringsData([])
+    .pointsData([...WEATHER_CITIES]);
+}
+
+async function loadWeather() {
+  const lastUpdated = document.getElementById('lastUpdated');
+  lastUpdated.textContent = 'Loading weather…';
+  const lats = WEATHER_CITIES.map(c => c.lat).join(',');
+  const lngs = WEATHER_CITIES.map(c => c.lng).join(',');
+  try {
+    const res = await fetch(`${WEATHER_ENDPOINT}?latitude=${lats}&longitude=${lngs}&current=temperature_2m`);
+    const data = await res.json();
+    data.forEach((entry, i) => { WEATHER_CITIES[i].tempC = entry?.current?.temperature_2m ?? null; });
+    weatherLoaded = true;
+  } catch (e) {
+    lastUpdated.textContent = 'Weather unavailable';
+    return;
+  }
+  applyWeatherLayer();
+  updateGlobalTempStat();
+  lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+}
+
+function updateGlobalTempStat() {
+  const valid = WEATHER_CITIES.filter(c => typeof c.tempC === 'number');
+  const stat = document.getElementById('globalTempStat');
+  if (!valid.length) { stat.textContent = ''; return; }
+  const avg = valid.reduce((sum, c) => sum + c.tempC, 0) / valid.length;
+  stat.textContent = `Global avg (sampled across ${valid.length} cities): ${avg.toFixed(1)}°C`;
+}
+
+async function setMode(newMode) {
+  mode = newMode;
+  document.getElementById('modeNewsBtn').classList.toggle('active', mode === 'news');
+  document.getElementById('modeWeatherBtn').classList.toggle('active', mode === 'weather');
+  document.getElementById('globalTempStat').classList.toggle('hidden', mode !== 'weather');
+  document.getElementById('newsPanel').classList.add('hidden');
+
+  if (mode === 'weather') {
+    applyWeatherLayer();
+    if (!weatherLoaded) await loadWeather(); else updateGlobalTempStat();
+  } else {
+    applyNewsLayer();
+    document.getElementById('lastUpdated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  }
+}
+
+document.getElementById('modeNewsBtn').addEventListener('click', () => setMode('news'));
+document.getElementById('modeWeatherBtn').addEventListener('click', () => setMode('weather'));
 
 // ---- Fetching news ----
 async function fetchRegionNews(region) {
@@ -179,24 +268,21 @@ async function fetchRegionNews(region) {
 
 async function loadAllNews() {
   const refreshBtn = document.getElementById('refreshBtn');
-  const lastUpdated = document.getElementById('lastUpdated');
   refreshBtn.disabled = true;
-  lastUpdated.textContent = 'Refreshing…';
+  if (mode === 'news') document.getElementById('lastUpdated').textContent = 'Refreshing…';
 
   const results = await Promise.allSettled(REGIONS.map(fetchRegionNews));
   results.forEach((result, i) => {
     REGIONS[i].articles = result.status === 'fulfilled' ? result.value : [];
   });
 
-  // Re-push the data so globe.gl redraws the tooltips with the new article counts.
-  // Only regions with at least one story from this week get the pulsing "ping" ring.
-  world.pointsData([...REGIONS]);
-  world.ringsData(REGIONS.filter(region => region.articles.length > 0));
-
-  const failedCount = results.filter(r => r.status === 'rejected').length;
-  lastUpdated.textContent = failedCount
-    ? `Updated ${new Date().toLocaleTimeString()} (${failedCount} region(s) unavailable)`
-    : `Updated ${new Date().toLocaleTimeString()}`;
+  if (mode === 'news') {
+    applyNewsLayer();
+    const failedCount = results.filter(r => r.status === 'rejected').length;
+    document.getElementById('lastUpdated').textContent = failedCount
+      ? `Updated ${new Date().toLocaleTimeString()} (${failedCount} region(s) unavailable)`
+      : `Updated ${new Date().toLocaleTimeString()}`;
+  }
   refreshBtn.disabled = false;
 }
 
@@ -228,7 +314,9 @@ document.getElementById('closePanel').addEventListener('click', () => {
   document.getElementById('newsPanel').classList.add('hidden');
 });
 
-document.getElementById('refreshBtn').addEventListener('click', loadAllNews);
+document.getElementById('refreshBtn').addEventListener('click', () => {
+  if (mode === 'weather') { weatherLoaded = false; loadWeather(); } else { loadAllNews(); }
+});
 
 // Initial load, then keep refreshing in the background so pings stay current.
 loadAllNews();
