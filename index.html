@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Global Pulse — Live World News</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="globeViz"></div>
+
+  <header class="app-header">
+    <h1>Global Pulse</h1>
+    <p class="subtitle">Live regional news, pinged straight from the globe</p>
+    <div class="header-controls">
+      <button id="refreshBtn">Refresh news</button>
+      <span id="lastUpdated">Loading news…</span>
+    </div>
+  </header>
+
+  <aside id="newsPanel" class="news-panel hidden">
+    <button id="closePanel" class="close-btn" aria-label="Close">&times;</button>
+    <h2 id="panelRegion">Region</h2>
+    <ul id="panelArticles"></ul>
+  </aside>
+
+  <!-- globe.gl (built on three.js) loaded straight from a CDN — no install/build step needed -->
+  <script src="https://unpkg.com/globe.gl"></script>
+  <script src="app.js"></script>
+</body>
+</html>
