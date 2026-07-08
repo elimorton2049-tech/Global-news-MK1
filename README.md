@@ -1,7 +1,8 @@
 # Global Pulse
 
-A spinning 3D globe that shows live regional news as pulsing "pings." Drag to rotate
-the globe, click a glowing region to see its latest headlines.
+A spinning 3D "digital globe" — dark sphere, glowing dotted continents, a cyan wireframe
+grid — that shows live regional news as pulsing "pings." Drag to rotate, scroll or pinch
+to zoom in Google Earth-style, and click a glowing region to see its latest headlines.
 
 No install or build step is required — it's plain HTML, CSS, and JavaScript, and the
 3D globe library ([globe.gl](https://github.com/vasturiano/globe.gl)) is loaded straight
@@ -36,6 +37,17 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
   the sliding panel on the right with that region's latest headlines (each one links to
   the original article).
 - News auto-refreshes every 10 minutes, and there's also a manual "Refresh news" button.
+- **The dotted landmasses** — countries are drawn with three-globe's `hexPolygons` layer
+  using a public countries boundary file, with a high `hexPolygonMargin` so the hexagons
+  shrink into gapped dots instead of a solid fill.
+- **The wireframe grid** — a set of latitude/longitude circles is generated in
+  `buildGraticule()` and drawn with the `paths` layer as thin glowing lines over the sphere.
+- **Zooming in (Google Earth-style)** — scrolling/pinching moves the camera closer via
+  globe.gl's built-in zoom controls. An `onZoom` handler calls `updateZoomLabels()`, which
+  swaps in more `labelsData` the closer you get: a dozen major world cities are always
+  visible, secondary cities appear at medium zoom, and famous landmarks appear once you're
+  zoomed in close. This is a stylized data globe rather than satellite photography, so
+  "zooming in" reveals more labels/detail rather than higher-resolution imagery.
 
 ## Customizing
 
@@ -47,6 +59,12 @@ Then open [http://localhost:8000](http://localhost:8000) in your browser.
   "this week" as Monday through today.
 - **Change how fast the globe spins on its own** — edit `autoRotateSpeed` (lower is
   slower); it's set low by default so pings stay easy to click.
+- **Add/remove cities or landmarks** — edit the `CITIES_MAJOR`, `CITIES_SECONDARY`, or
+  `LANDMARKS` arrays in `app.js`.
+- **Change when more labels appear while zooming** — edit the altitude thresholds inside
+  `updateZoomLabels()`.
+- **Change the color theme** — the cyan/amber/pink palette is set both in `app.js` (globe
+  layer colors) and `style.css` (UI accent colors).
 
 ## Known limits
 
